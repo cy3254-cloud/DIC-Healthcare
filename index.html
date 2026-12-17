@@ -1,0 +1,1861 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3.5 动态个人健康档案 - Dynamic Personal Health Record</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js 用于绘制血压/血糖变化曲线 -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Inter & 中文字体优化 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei"', 'sans-serif'],
+          },
+          colors: {
+            med: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              200: '#99f6e4',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              800: '#115e59',
+              900: '#134e4a',
+            },
+            skyMed: {
+              50: '#f0f9ff',
+              100: '#e0f2fe',
+              600: '#0284c7',
+              700: '#0369a1',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* 全局清爽医疗风格滚动条 */
+    body {
+      background-color: #f4f7fa;
+      color: #1e293b;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* 表格合并单元格与边框清晰度优化 */
+    .phr-table {
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+    .phr-table th,
+    .phr-table td {
+      border-bottom: 1px solid #e2e8f0;
+      border-right: 1px solid #f1f5f9;
+    }
+    .phr-table th:last-child,
+    .phr-table td:last-child {
+      border-right: none;
+    }
+    .phr-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    /* 打印样式优化（导出 PDF / 打印摘要） */
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        font-size: 12px !important;
+      }
+      #sidebar,
+      #mobile-menu-btn,
+      .no-print,
+      .modal-backdrop {
+        display: none !important;
+      }
+      #main-wrapper {
+        margin-left: 0 !important;
+        width: 100% !important;
+      }
+      #top-header {
+        position: static !important;
+        box-shadow: none !important;
+        border-bottom: 2px solid #0f766e !important;
+      }
+      .print-section {
+        display: block !important;
+        page-break-inside: avoid;
+        margin-bottom: 16px !important;
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+      }
+      .tab-panel {
+        display: block !important;
+        margin-bottom: 20px !important;
+      }
+      .print-only {
+        display: block !important;
+      }
+    }
+    .print-only {
+      display: none;
+    }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+  <!-- 移动端侧边栏遮罩 -->
+  <div id="sidebar-overlay" class="fixed inset-0 bg-slate-900/40 z-30 hidden lg:hidden" onclick="toggleSidebar(false)"></div>
+
+  <!-- 左侧固定侧边栏 (Sidebar) -->
+  <aside id="sidebar" class="fixed top-0 left-0 z-40 h-screen w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-300 -translate-x-full lg:translate-x-0 shadow-sm">
+    <!-- Logo & 标题 -->
+    <div class="h-16 px-5 flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-med-700 to-skyMed-700 text-white">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center backdrop-blur-sm">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm font-bold tracking-wide leading-tight">动态个人健康档案</h1>
+          <p class="text-[10px] text-teal-100 opacity-90">Dynamic PHR Prototype</p>
+        </div>
+      </div>
+      <button class="lg:hidden p-1 rounded-md hover:bg-white/20" onclick="toggleSidebar(false)" aria-label="关闭菜单">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <!-- 树状导航菜单（严格按草稿与要求设置两大栏目） -->
+    <nav class="flex-1 overflow-y-auto py-4 px-3 space-y-1.5" id="sidebar-nav">
+      <!-- 大栏目 1：基本信息 -->
+      <button
+        data-tab="basic-info"
+        onclick="switchTab('basic-info')"
+        class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all bg-med-50 text-med-700 border border-med-200/70 shadow-sm"
+      >
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+        </svg>
+        <span>基本信息</span>
+      </button>
+
+      <!-- 大栏目 2：记录（可折叠/展开） -->
+      <div class="pt-2">
+        <button
+          type="button"
+          onclick="toggleRecordsGroup()"
+          class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+        >
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 text-skyMed-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            <span>记录</span>
+          </span>
+          <svg id="records-chevron" class="w-4 h-4 text-slate-400 transition-transform duration-200 rotate-90" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+
+        <!-- 5 个子栏目 -->
+        <div id="records-submenu" class="mt-1 ml-4 pl-3 border-l-2 border-slate-100 space-y-1">
+          <button data-tab="outpatient" onclick="switchTab('outpatient')" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all">
+            <span class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-300 nav-dot"></span>
+              就诊记录
+            </span>
+            <span id="badge-outpatient" class="text-[11px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">0</span>
+          </button>
+
+          <button data-tab="inpatient" onclick="switchTab('inpatient')" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all">
+            <span class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-300 nav-dot"></span>
+              住院记录
+            </span>
+            <span id="badge-inpatient" class="text-[11px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">0</span>
+          </button>
+
+          <button data-tab="medication" onclick="switchTab('medication')" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all">
+            <span class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-300 nav-dot"></span>
+              用药记录
+            </span>
+            <span id="badge-medication" class="text-[11px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">0</span>
+          </button>
+
+          <button data-tab="event-log" onclick="switchTab('event-log')" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all">
+            <span class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-300 nav-dot"></span>
+              事件日志
+            </span>
+            <span id="badge-event-log" class="text-[11px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">0</span>
+          </button>
+
+          <button data-tab="metrics" onclick="switchTab('metrics')" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all">
+            <span class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-300 nav-dot"></span>
+              指标变化（曲线）
+            </span>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- 侧边栏底部：本地隐私说明 -->
+    <div class="p-4 border-t border-slate-100 bg-slate-50/70">
+      <div class="flex items-start gap-2 text-xs text-slate-500 leading-relaxed">
+        <svg class="w-4 h-4 text-med-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+        <span>
+          <strong class="text-slate-700">本地脱敏存储：</strong>第一阶段原型数据仅保存在当前浏览器 <code class="text-[11px] bg-slate-200/70 px-1 rounded">localStorage</code>，无需登录，降低隐私外泄风险。
+        </span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 主内容区 -->
+  <div id="main-wrapper" class="flex-1 lg:ml-64 flex flex-col min-h-screen transition-all">
+    <!-- 顶部栏 (Top Header) -->
+    <header id="top-header" class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 py-3 shadow-sm">
+      <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <!-- 左侧：移动端菜单按钮 + 脱敏患者摘要 -->
+        <div class="flex items-start sm:items-center gap-3 min-w-0">
+          <button
+            id="mobile-menu-btn"
+            onclick="toggleSidebar(true)"
+            class="lg:hidden mt-0.5 sm:mt-0 p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 shrink-0"
+            aria-label="打开导航"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center flex-wrap gap-2">
+              <span id="header-patient-name" class="text-base sm:text-lg font-bold text-slate-900">张某某</span>
+              <span id="header-patient-summary" class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                女 / 64岁 / O型血 / 青霉素过敏 / 冠心病・高血压・2型糖尿病
+              </span>
+            </div>
+            <div class="flex items-center flex-wrap gap-2 mt-1">
+              <span id="header-special-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                特殊情况：2023年植入冠状动脉支架
+              </span>
+              <span id="header-next-visit" class="text-xs text-med-700 font-medium bg-med-50 px-2 py-0.5 rounded-full border border-med-200/70">
+                下次复诊：2026-12-28（心内科）
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧操作按钮 -->
+        <div class="flex items-center gap-2 shrink-0 no-print">
+          <button
+            onclick="openPrintSummaryModal()"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-med-700 text-white hover:bg-med-800 active:scale-[0.98] transition-all shadow-sm"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+            导出 PDF / 打印摘要
+          </button>
+          <button
+            onclick="confirmResetDemoData()"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition-all"
+            title="恢复默认演示数据"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <span class="hidden sm:inline">重置演示数据</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 内容容器 -->
+    <main class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
+
+      <!-- 打印时显示的标题 -->
+      <div class="print-only mb-4 pb-2 border-b border-slate-300">
+        <h1 class="text-xl font-bold text-slate-900">动态个人健康档案 — 结构化病史摘要</h1>
+        <p class="text-xs text-slate-500 mt-1" id="print-timestamp"></p>
+      </div>
+
+      <!-- ==================== 1. 基本信息模块 ==================== -->
+      <section id="tab-basic-info" class="tab-panel space-y-6 print-section">
+        <!-- 顶部统计概览卡片 -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+            <p class="text-xs text-slate-500 font-medium">最新血压 (mmHg)</p>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span id="stat-bp" class="text-xl sm:text-2xl font-bold text-slate-900">--/--</span>
+              <span id="stat-bp-tag" class="text-[11px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">达标</span>
+            </div>
+            <p id="stat-bp-date" class="text-[11px] text-slate-400 mt-1">最近记录：--</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+            <p class="text-xs text-slate-500 font-medium">最新空腹血糖 (mmol/L)</p>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span id="stat-bg" class="text-xl sm:text-2xl font-bold text-slate-900">--</span>
+              <span id="stat-bg-tag" class="text-[11px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium">略高</span>
+            </div>
+            <p id="stat-bg-date" class="text-[11px] text-slate-400 mt-1">目标范围：4.4 - 7.0</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+            <p class="text-xs text-slate-500 font-medium">当前在服药物</p>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span id="stat-med-count" class="text-xl sm:text-2xl font-bold text-med-700">0</span>
+              <span class="text-xs text-slate-500">种</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">点击“用药记录”查看明细</p>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+            <p class="text-xs text-slate-500 font-medium">近 7 天打卡概览</p>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span id="stat-checkin" class="text-xl sm:text-2xl font-bold text-skyMed-600">6/7</span>
+              <span class="text-xs text-emerald-600 font-medium">依从良好</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">含血压、血糖与服药打卡</p>
+          </div>
+        </div>
+
+        <!-- 主体两栏：左 基本信息编辑卡 / 右 纵向关键时间轴 -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <!-- 患者基本信息表单 -->
+          <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">患者基本信息（脱敏档案）</h2>
+                <p class="text-xs text-slate-500 mt-0.5">支持随时更新并自动同步至顶部摘要与 AI 问诊上下文</p>
+              </div>
+              <button
+                type="button"
+                onclick="saveBasicInfo()"
+                class="no-print px-4 py-1.5 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800 transition-colors shadow-sm"
+              >
+                保存修改
+              </button>
+            </div>
+
+            <div class="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">脱敏姓名</label>
+                <input id="info-name" type="text" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30 focus:border-med-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">性别</label>
+                <select id="info-gender" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30 focus:border-med-500 bg-white">
+                  <option value="女">女</option>
+                  <option value="男">男</option>
+                  <option value="其他">其他</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">年龄</label>
+                <input id="info-age" type="number" min="0" max="120" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30 focus:border-med-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">血型</label>
+                <select id="info-blood" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30 focus:border-med-500 bg-white">
+                  <option value="O型血">O型血</option>
+                  <option value="A型血">A型血</option>
+                  <option value="B型血">B型血</option>
+                  <option value="AB型血">AB型血</option>
+                  <option value="不详">不详</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-slate-500 mb-1">过敏史</label>
+                <input id="info-allergy" type="text" placeholder="如：青霉素过敏、磺胺类药物过敏" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30 focus:border-med-500" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-slate-500 mb-1">特殊情况（如支架、起搏器、妊娠等）</label>
+                <input id="info-special" type="text" placeholder="如：2023年植入冠状动脉支架" class="w-full px-3 py-2 text-sm rounded-xl border border-amber-200 bg-amber-50/40 focus:outline-none focus:ring-2 focus:ring-amber-400/40 focus:border-amber-400" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">下次复诊节点</label>
+                <input id="info-next-visit" type="text" placeholder="如：2026-12-28（心内科）" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30 focus:border-med-500" />
+              </div>
+
+              <!-- 慢病标签管理 -->
+              <div class="sm:col-span-2 lg:col-span-3 pt-2 border-t border-slate-100">
+                <label class="block text-xs font-medium text-slate-500 mb-2">慢性病标签（点击 × 移除，或新增）</label>
+                <div class="flex flex-wrap items-center gap-2 mb-3" id="chronic-tags-container"></div>
+                <div class="flex items-center gap-2 max-w-sm no-print">
+                  <input id="new-tag-input" type="text" placeholder="输入新慢病标签，如：高脂血症" class="flex-1 px-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30 focus:border-med-500" onkeydown="if(event.key==='Enter'){event.preventDefault(); addChronicTag();}" />
+                  <button type="button" onclick="addChronicTag()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors">
+                    + 添加标签
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 纵向简洁时间轴预览 -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
+            <div class="px-5 py-4 border-b border-slate-100">
+              <h2 class="text-base font-bold text-slate-900">近期关键健康时间轴</h2>
+              <p class="text-xs text-slate-500 mt-0.5">汇总就诊、住院、不适事件与异常指标</p>
+            </div>
+            <div class="p-5 flex-1 overflow-y-auto max-h-[420px]">
+              <ol id="overview-timeline" class="relative border-l-2 border-med-100 space-y-5 ml-2"></ol>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 2. 就诊记录模块 ==================== -->
+      <section id="tab-outpatient" class="tab-panel hidden space-y-4 print-section">
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">就诊记录（门诊与检验检查）</h2>
+              <p class="text-xs text-slate-500 mt-0.5">同一次就诊的多项检查，其“医嘱”列自动合并显示；点击“结果”中的报告链接可查看详情。</p>
+            </div>
+            <button onclick="openOutpatientModal()" class="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800 transition-colors shadow-sm shrink-0">
+              + 新增就诊记录
+            </button>
+          </div>
+
+          <!-- Filter 筛选栏 -->
+          <div class="no-print px-5 py-3 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-3">
+            <span class="text-xs font-semibold text-slate-500 flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
+              筛选 (Filter)：
+            </span>
+            <select id="op-filter-year" onchange="renderOutpatientTable()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-med-500/30">
+              <option value="">全部年份</option>
+            </select>
+            <select id="op-filter-month" onchange="renderOutpatientTable()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-med-500/30">
+              <option value="">全部月份</option>
+              <option value="01">1月</option><option value="02">2月</option><option value="03">3月</option>
+              <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
+              <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
+              <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
+            </select>
+            <input id="op-filter-item" oninput="renderOutpatientTable()" type="text" placeholder="按检查项目搜索..." class="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-med-500/30 w-44" />
+            <button onclick="resetOutpatientFilter()" class="text-xs text-slate-500 hover:text-med-700 underline ml-auto sm:ml-0">重置筛选</button>
+          </div>
+
+          <!-- 表格（严格对应草稿：时间 | 检查项目 | 结果（点击显示） | 医嘱（合并）） -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-left phr-table">
+              <thead>
+                <tr class="bg-slate-50 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                  <th class="px-4 py-3 w-36">时间</th>
+                  <th class="px-4 py-3 w-48">检查项目</th>
+                  <th class="px-4 py-3">结果（图片 / 报告点击显示）</th>
+                  <th class="px-4 py-3 w-64">医嘱（同次就诊合并）</th>
+                </tr>
+              </thead>
+              <tbody id="outpatient-tbody" class="text-sm text-slate-700 divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="outpatient-empty" class="hidden py-10 text-center text-sm text-slate-400">暂无符合筛选条件的就诊记录</div>
+        </div>
+      </section>
+
+      <!-- ==================== 3. 住院记录模块 ==================== -->
+      <section id="tab-inpatient" class="tab-panel hidden space-y-4 print-section">
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">住院记录</h2>
+              <p class="text-xs text-slate-500 mt-0.5">汇总历次住院手术、出院小结与随访节点。</p>
+            </div>
+            <button onclick="openInpatientModal()" class="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800 transition-colors shadow-sm shrink-0">
+              + 新增住院记录
+            </button>
+          </div>
+
+          <!-- Filter 筛选栏 -->
+          <div class="no-print px-5 py-3 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-3">
+            <span class="text-xs font-semibold text-slate-500">筛选：</span>
+            <select id="ip-filter-year" onchange="renderInpatientTable()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-med-500/30">
+              <option value="">全部年份</option>
+            </select>
+            <input id="ip-filter-dept" oninput="renderInpatientTable()" type="text" placeholder="按医院/科室/诊断搜索..." class="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-med-500/30 w-52" />
+            <button onclick="resetInpatientFilter()" class="text-xs text-slate-500 hover:text-med-700 underline">重置筛选</button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left phr-table">
+              <thead>
+                <tr class="bg-slate-50 text-xs font-semibold text-slate-600">
+                  <th class="px-4 py-3 w-44">入院 / 出院时间</th>
+                  <th class="px-4 py-3 w-44">医院与科室</th>
+                  <th class="px-4 py-3 w-48">主要诊断 / 手术</th>
+                  <th class="px-4 py-3">关键检查与结果</th>
+                  <th class="px-4 py-3 w-56">出院医嘱与随访节点</th>
+                </tr>
+              </thead>
+              <tbody id="inpatient-tbody" class="text-sm text-slate-700"></tbody>
+            </table>
+          </div>
+          <div id="inpatient-empty" class="hidden py-10 text-center text-sm text-slate-400">暂无符合条件的住院记录</div>
+        </div>
+      </section>
+
+      <!-- ==================== 4. 用药记录模块 ==================== -->
+      <section id="tab-medication" class="tab-panel hidden space-y-4 print-section">
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">用药记录</h2>
+              <p class="text-xs text-slate-500 mt-0.5">按疾病分类追踪当前在服、已调整及已停用药物。</p>
+            </div>
+            <button onclick="openMedicationModal()" class="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800 transition-colors shadow-sm shrink-0">
+              + 新增用药
+            </button>
+          </div>
+
+          <!-- Filter 筛选栏（严格按草稿：按疾病/什么病筛选） -->
+          <div class="no-print px-5 py-3 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-3">
+            <span class="text-xs font-semibold text-slate-500">筛选 (Filter)：</span>
+            <select id="med-filter-disease" onchange="renderMedicationTable()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-med-500/30">
+              <option value="">全部疾病</option>
+              <option value="高血压">高血压</option>
+              <option value="2型糖尿病">2型糖尿病</option>
+              <option value="冠心病">冠心病</option>
+              <option value="高脂血症">高脂血症</option>
+            </select>
+            <select id="med-filter-status" onchange="renderMedicationTable()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-med-500/30">
+              <option value="">全部状态</option>
+              <option value="在服">在服</option>
+              <option value="已调整">已调整</option>
+              <option value="已停用">已停用</option>
+            </select>
+            <button onclick="resetMedicationFilter()" class="text-xs text-slate-500 hover:text-med-700 underline">重置筛选</button>
+          </div>
+
+          <!-- 严格按草稿列：疾病 | 药物名称 | 剂量 | 开具医院 | 主治医生 | 当前状态 | 注意事项 -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-left phr-table">
+              <thead>
+                <tr class="bg-slate-50 text-xs font-semibold text-slate-600">
+                  <th class="px-4 py-3 w-28">疾病</th>
+                  <th class="px-4 py-3 w-44">药物名称</th>
+                  <th class="px-4 py-3 w-36">剂量</th>
+                  <th class="px-4 py-3 w-36">开具医院</th>
+                  <th class="px-4 py-3 w-24">主治医生</th>
+                  <th class="px-4 py-3 w-28">当前状态</th>
+                  <th class="px-4 py-3">注意事项</th>
+                </tr>
+              </thead>
+              <tbody id="medication-tbody" class="text-sm text-slate-700"></tbody>
+            </table>
+          </div>
+          <div id="medication-empty" class="hidden py-10 text-center text-sm text-slate-400">暂无符合筛选条件的用药记录</div>
+        </div>
+      </section>
+
+      <!-- ==================== 5. 事件日志模块（日常不适） ==================== -->
+      <section id="tab-event-log" class="tab-panel hidden space-y-4 print-section">
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">事件日志（日常不适与症状记录）</h2>
+              <p class="text-xs text-slate-500 mt-0.5">关联当时血压/血糖数值，供突发不适分诊与复诊回顾直接调取。</p>
+            </div>
+            <button onclick="openEventModal()" class="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 transition-colors shadow-sm shrink-0">
+              + 记录日常不适
+            </button>
+          </div>
+          <div class="p-5">
+            <div id="event-timeline-list" class="relative border-l-2 border-slate-200 ml-3 space-y-6"></div>
+            <div id="event-empty" class="hidden py-10 text-center text-sm text-slate-400">暂无不适事件记录</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 6. 指标变化模块（变化曲线） ==================== -->
+      <section id="tab-metrics" class="tab-panel hidden space-y-5 print-section">
+        <!-- 顶部切换与图表区 -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">核心指标变化曲线</h2>
+              <p class="text-xs text-slate-500 mt-0.5">动态追踪血压（收缩压 / 舒张压）与血糖（空腹 / 餐后2h）趋势，带警戒参考线。</p>
+            </div>
+            <div class="no-print inline-flex rounded-xl bg-slate-100 p-1 self-start">
+              <button onclick="setChartRange(7)" data-range="7" class="range-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-med-700 shadow-sm transition-all">近 7 天</button>
+              <button onclick="setChartRange(30)" data-range="30" class="range-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all">近 30 天</button>
+              <button onclick="setChartRange(999)" data-range="999" class="range-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all">全部</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- 血压图 -->
+            <div class="border border-slate-100 rounded-2xl p-4 bg-slate-50/40">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold text-slate-800">血压变化曲线 (mmHg)</h3>
+                <span class="text-[11px] text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full">警戒线：140 / 90</span>
+              </div>
+              <div class="relative h-64 w-full">
+                <canvas id="bpChart"></canvas>
+              </div>
+            </div>
+
+            <!-- 血糖图 -->
+            <div class="border border-slate-100 rounded-2xl p-4 bg-slate-50/40">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold text-slate-800">血糖变化曲线 (mmol/L)</h3>
+                <span class="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">空腹目标：4.4 - 7.0</span>
+              </div>
+              <div class="relative h-64 w-full">
+                <canvas id="bgChart"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 快捷录入表单 -->
+        <div class="no-print bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <h3 class="text-sm font-bold text-slate-900 mb-3">+ 快捷录入指标</h3>
+          <form id="metric-form" onsubmit="addMetricEntry(event)" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">日期</label>
+              <input id="m-date" type="date" required class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">收缩压 (高压)</label>
+              <input id="m-sbp" type="number" placeholder="128" required min="60" max="260" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">舒张压 (低压)</label>
+              <input id="m-dbp" type="number" placeholder="78" required min="40" max="160" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">空腹血糖</label>
+              <input id="m-fbg" type="number" step="0.1" placeholder="6.4" min="2" max="30" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">餐后2h血糖</label>
+              <input id="m-pbg" type="number" step="0.1" placeholder="8.6" min="2" max="35" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30" />
+            </div>
+            <div>
+              <button type="submit" class="w-full py-2 px-4 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800 transition-colors shadow-sm">
+                添加并更新曲线
+              </button>
+            </div>
+            <div class="col-span-2 sm:col-span-3 lg:col-span-6">
+              <input id="m-note" type="text" placeholder="备注（可选，如：昨晚睡眠差 / 晨起未服药前测量）" class="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-med-500/30" />
+            </div>
+          </form>
+        </div>
+
+        <!-- 指标明细表 -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div class="px-5 py-3 border-b border-slate-100">
+            <h3 class="text-sm font-bold text-slate-900">测量明细记录</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left phr-table text-xs sm:text-sm">
+              <thead>
+                <tr class="bg-slate-50 text-xs font-semibold text-slate-600">
+                  <th class="px-4 py-2.5">日期</th>
+                  <th class="px-4 py-2.5">血压 (mmHg)</th>
+                  <th class="px-4 py-2.5">空腹血糖 (mmol/L)</th>
+                  <th class="px-4 py-2.5">餐后2h血糖 (mmol/L)</th>
+                  <th class="px-4 py-2.5">备注</th>
+                </tr>
+              </thead>
+              <tbody id="metrics-tbody" class="text-slate-700"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== 通用模态框 (Modal) ==================== -->
+  <div id="modal-root" class="modal-backdrop fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+    <div id="modal-box" class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="modal-title" class="text-base font-bold text-slate-900">详情</h3>
+        <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="modal-body" class="p-5 overflow-y-auto text-sm text-slate-700 space-y-4"></div>
+      <div id="modal-footer" class="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Toast 轻提示容器 -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== 核心 JavaScript 逻辑 ==================== -->
+  <script>
+    const STORAGE_KEY = 'dynamic_phr_demo_v1';
+    let phrData = null;
+    let currentTab = 'basic-info';
+    let chartRange = 7;
+    let bpChartInstance = null;
+    let bgChartInstance = null;
+
+    // -------------------- 1. 初始化默认脱敏演示数据 --------------------
+    function getDefaultData() {
+      return {
+        basicInfo: {
+          name: '张某某',
+          gender: '女',
+          age: 64,
+          bloodType: 'O型血',
+          allergy: '青霉素过敏',
+          chronicTags: ['冠心病', '高血压', '2型糖尿病', '高脂血症'],
+          special: '2023年植入冠状动脉支架',
+          nextVisit: '2026-12-28（心内科）',
+          checkinText: '6/7'
+        },
+        // 就诊记录：同一 groupId 的多次检查会合并“医嘱”列
+        outpatient: [
+          {
+            groupId: 'op-20261210',
+            date: '2026-12-10',
+            hospital: '市第一人民医院 · 心内科',
+            advice: '继续当前双抗及降脂治疗，低盐低脂饮食；空腹血糖偏高，建议增加餐后散步，2周后复诊心内科评估血压与糖化。',
+            items: [
+              {
+                name: '糖化血红蛋白 (HbA1c)',
+                result: '7.1%（略高于参考值 4.0-6.0%）',
+                hasReport: true,
+                reportType: '检验报告单',
+                reportDetail: '本次糖化血红蛋白 7.1%，提示近 2-3 个月平均血糖控制尚可但略偏高。建议结合空腹与餐后 2 小时血糖曲线调整饮食与运动，必要时复诊调整二甲双胍剂量。'
+              },
+              {
+                name: '血脂四项',
+                result: 'LDL-C 1.72 mmol/L（支架术后达标 <1.8）',
+                hasReport: true,
+                reportType: '检验报告单',
+                reportDetail: '总胆固醇 TC: 3.45 mmol/L\n甘油三酯 TG: 1.48 mmol/L\n高密度脂蛋白 HDL-C: 1.18 mmol/L\n低密度脂蛋白 LDL-C: 1.72 mmol/L（达标）'
+              },
+              {
+                name: '常规心电图 (ECG)',
+                result: '窦性心律，偶发房早，ST-T 未见明显动态改变',
+                hasReport: true,
+                reportType: '影像/图谱报告',
+                reportDetail: '心率 68 次/分，PR 间期 164ms，QRS 90ms。与 2026-09 历史心电图对比无明显急性缺血性改变。'
+              }
+            ]
+          },
+          {
+            groupId: 'op-20260915',
+            date: '2026-09-15',
+            hospital: '市第一人民医院 · 内分泌科',
+            advice: '规律服用二甲双胍缓释片，注意防低血糖；每日监测晨起血压。',
+            items: [
+              {
+                name: '肝肾功能 + 电解质',
+                result: 'ALT 24 U/L，肌酐 68 μmol/L，eGFR 79（正常）',
+                hasReport: true,
+                reportType: '检验报告单',
+                reportDetail: '服药期间肝肾功能稳定，未见他汀类药物相关肝酶升高或肌酸激酶异常。血钾 4.1 mmol/L。'
+              },
+              {
+                name: '尿微量白蛋白/肌酐比值',
+                result: '18.5 mg/g（正常范围 <30）',
+                hasReport: false,
+                reportType: '',
+                reportDetail: ''
+              }
+            ]
+          },
+          {
+            groupId: 'op-20251120',
+            date: '2025-11-20',
+            hospital: '市第一人民医院 · 心内科',
+            advice: '颈动脉斑块稳定，无需手术干预，继续阿托伐他汀 20mg 每晚一次。',
+            items: [
+              {
+                name: '双侧颈动脉超声',
+                result: '左侧颈总动脉分叉处小斑块，无明显狭窄',
+                hasReport: true,
+                reportType: '超声影像报告',
+                reportDetail: '左侧颈动脉分叉处可见强回声斑块约 6.2mm×1.8mm，表面光滑，管腔未见血流动力学异常。'
+              }
+            ]
+          }
+        ],
+        // 住院记录
+        inpatient: [
+          {
+            id: 'ip-20230512',
+            dateRange: '2023-05-12 ~ 2023-05-19',
+            year: '2023',
+            hospitalDept: '市第一人民医院 · 心血管内科',
+            diagnosis: '冠状动脉粥样硬化性心脏病（不稳定型心绞痛）\n手术：冠状动脉造影 + LAD 支架植入术',
+            keyResult: '造影示前降支近中段狭窄约 85%，植入药物洗脱支架 1 枚，术后血流 TIMI 3 级。',
+            dischargeSummary: '患者因“反复胸闷3天，加重2小时”入院。急查肌钙蛋白阴性，心电图提示 V2-V4 导联 T 波低平。经充分抗血小板、调脂、扩冠治疗后行冠脉造影及 PCI 术，成功于前降支植入支架 1 枚。术后无胸痛发作，切口愈合良好，准予出院。',
+            advice: '严格遵医嘱双抗治疗（阿司匹林+替格瑞洛/氯吡格雷），切勿自行停药；出院后 1、3、6、12 个月心内科随访。'
+          }
+        ],
+        // 用药记录（严格对应草稿字段）
+        medication: [
+          {
+            id: 'med-1',
+            disease: '冠心病',
+            name: '阿司匹林肠溶片',
+            dose: '100mg 每日1次',
+            hospital: '市第一人民医院',
+            doctor: '李主任',
+            status: '在服',
+            note: '餐前温水整片吞服，观察有无牙龈出血或黑便。'
+          },
+          {
+            id: 'med-2',
+            disease: '高脂血症',
+            name: '阿托伐他汀钙片',
+            dose: '20mg 每晚1次',
+            hospital: '市第一人民医院',
+            doctor: '李主任',
+            status: '在服',
+            note: '定期复查肝功能及肌酸激酶，如有肌肉酸痛及时就诊。'
+          },
+          {
+            id: 'med-3',
+            disease: '高血压',
+            name: '氨氯地平片',
+            dose: '5mg 每日1次',
+            hospital: '市第一人民医院',
+            doctor: '王医生',
+            status: '在服',
+            note: '晨起服用，注意测量立位血压，偶有轻微踝部水肿属常见反应。'
+          },
+          {
+            id: 'med-4',
+            disease: '2型糖尿病',
+            name: '二甲双胍缓释片',
+            dose: '500mg 每日2次',
+            hospital: '市第一人民医院',
+            doctor: '陈医生',
+            status: '已调整',
+            note: '2026-09 由每日1次调整为每日2次，随餐服用减少胃肠不适。'
+          },
+          {
+            id: 'med-5',
+            disease: '冠心病',
+            name: '氯吡格雷片',
+            dose: '75mg 每日1次',
+            hospital: '市第一人民医院',
+            doctor: '李主任',
+            status: '已停用',
+            note: '支架植入满 12 个月后经心内科评估安全停用，改为单抗维持。'
+          }
+        ],
+        // 事件日志（日常不适）
+        events: [
+          {
+            id: 'ev-1',
+            time: '2026-12-15 21:30',
+            symptoms: ['头晕', '轻微耳鸣'],
+            severity: '轻',
+            duration: '约 15 分钟',
+            vitals: '血压 148/92 mmHg',
+            action: '静坐休息后复测血压降至 134/84 mmHg，症状缓解。',
+            note: '当晚看电视较晚，情绪略激动。'
+          },
+          {
+            id: 'ev-2',
+            time: '2026-12-12 11:20',
+            symptoms: ['出冷汗', '心悸', '手抖'],
+            severity: '中',
+            duration: '约 10 分钟',
+            vitals: '指尖血糖 3.8 mmol/L',
+            action: '立即进食 2 块方糖 + 半片面包，15 分钟后复测血糖 5.4 mmol/L。',
+            note: '上午外出买菜延迟，未按时进餐导致轻微低血糖。'
+          },
+          {
+            id: 'ev-3',
+            time: '2026-12-03 03:10',
+            symptoms: ['夜间胸闷'],
+            severity: '中',
+            duration: '约 5 分钟',
+            vitals: '血压 138/86 mmHg，心率 76 次/分',
+            action: '半卧位深呼吸后缓解，未含服硝酸甘油。',
+            note: '已于 12-10 门诊向李主任反馈，心电图未见明显急性改变。'
+          }
+        ],
+        // 近 7 天血压/血糖指标记录
+        metrics: [
+          { date: '2026-12-11', sbp: 132, dbp: 82, fbg: 6.8, pbg: 8.9, note: '晨起正常' },
+          { date: '2026-12-12', sbp: 128, dbp: 78, fbg: 6.2, pbg: 8.1, note: '午间轻度低血糖后补充' },
+          { date: '2026-12-13', sbp: 135, dbp: 84, fbg: 6.9, pbg: 9.2, note: '晚饭后散步30分钟' },
+          { date: '2026-12-14', sbp: 142, dbp: 88, fbg: 7.3, pbg: 9.5, note: '昨晚睡眠质量一般' },
+          { date: '2026-12-15', sbp: 148, dbp: 92, fbg: 6.7, pbg: 8.8, note: '晚间头晕，静坐后缓解' },
+          { date: '2026-12-16', sbp: 130, dbp: 80, fbg: 6.5, pbg: 8.4, note: '按时服药，清淡饮食' },
+          { date: '2026-12-17', sbp: 126, dbp: 78, fbg: 6.4, pbg: 8.2, note: '状态良好' }
+        ]
+      };
+    }
+
+    function loadData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        phrData = raw ? JSON.parse(raw) : getDefaultData();
+        if (!raw) saveData();
+      } catch (e) {
+        console.error('读取 localStorage 失败，使用默认数据', e);
+        phrData = getDefaultData();
+      }
+    }
+
+    function saveData() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(phrData));
+      } catch (e) {
+        console.error('保存 localStorage 失败', e);
+      }
+    }
+
+    // -------------------- 2. 页面交互与导航 --------------------
+    function toggleSidebar(open) {
+      const sb = document.getElementById('sidebar');
+      const ov = document.getElementById('sidebar-overlay');
+      if (open) {
+        sb.classList.remove('-translate-x-full');
+        ov.classList.remove('hidden');
+      } else {
+        sb.classList.add('-translate-x-full');
+        ov.classList.add('hidden');
+      }
+    }
+
+    function toggleRecordsGroup() {
+      const sub = document.getElementById('records-submenu');
+      const chev = document.getElementById('records-chevron');
+      sub.classList.toggle('hidden');
+      chev.classList.toggle('rotate-90');
+    }
+
+    function switchTab(tabId) {
+      currentTab = tabId;
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      const target = document.getElementById('tab-' + tabId);
+      if (target) target.classList.remove('hidden');
+
+      // 更新侧边栏高亮
+      document.querySelectorAll('.nav-item').forEach(btn => {
+        const isActive = btn.dataset.tab === tabId;
+        if (tabId === 'basic-info' && btn.dataset.tab === 'basic-info') {
+          btn.className = 'nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all bg-med-50 text-med-700 border border-med-200/70 shadow-sm';
+        } else if (btn.dataset.tab === 'basic-info') {
+          btn.className = 'nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all text-slate-700 hover:bg-slate-50';
+        } else {
+          btn.classList.toggle('bg-med-50', isActive);
+          btn.classList.toggle('text-med-700', isActive);
+          btn.classList.toggle('font-semibold', isActive);
+          btn.classList.toggle('text-slate-600', !isActive);
+          const dot = btn.querySelector('.nav-dot');
+          if (dot) {
+            dot.classList.toggle('bg-med-600', isActive);
+            dot.classList.toggle('bg-slate-300', !isActive);
+          }
+        }
+      });
+
+      if (tabId === 'metrics') {
+        setTimeout(() => renderCharts(), 50);
+      }
+      // 移动端点击后自动收起侧边栏
+      if (window.innerWidth < 1024) toggleSidebar(false);
+    }
+
+    function showToast(msg, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const bg = type === 'success' ? 'bg-slate-900 text-white' : type === 'warning' ? 'bg-amber-600 text-white' : 'bg-rose-600 text-white';
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg ${bg} transition-all transform translate-y-2 opacity-0`;
+      el.textContent = msg;
+      container.appendChild(el);
+      requestAnimationFrame(() => {
+        el.classList.remove('translate-y-2', 'opacity-0');
+      });
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 2400);
+    }
+
+    // -------------------- 3. 模态框工具（禁止 alert/confirm） --------------------
+    function openModal(title, bodyHtml, footerHtml = '') {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').innerHTML = bodyHtml;
+      document.getElementById('modal-footer').innerHTML = footerHtml || `<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">关闭</button>`;
+      const root = document.getElementById('modal-root');
+      root.classList.remove('hidden');
+      root.classList.add('flex');
+    }
+
+    function closeModal() {
+      const root = document.getElementById('modal-root');
+      root.classList.add('hidden');
+      root.classList.remove('flex');
+    }
+
+    function confirmResetDemoData() {
+      openModal(
+        '确认重置演示数据',
+        '<p class="text-slate-600 leading-relaxed">此操作将清除您在浏览器 <code class="bg-slate-100 px-1 rounded">localStorage</code> 中新增或修改的档案数据，并恢复为初始演示数据。是否继续？</p>',
+        `
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">取消</button>
+          <button onclick="doResetDemoData()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">确认重置</button>
+        `
+      );
+    }
+
+    function doResetDemoData() {
+      phrData = getDefaultData();
+      saveData();
+      renderAll();
+      closeModal();
+      showToast('已恢复默认演示数据', 'success');
+    }
+
+    function openPrintSummaryModal() {
+      const b = phrData.basicInfo;
+      const activeMeds = phrData.medication.filter(m => m.status === '在服' || m.status === '已调整');
+      const recentEvents = phrData.events.slice(0, 3);
+      const latestMetric = [...phrData.metrics].sort((a, z) => z.date.localeCompare(a.date))[0];
+      const nowStr = new Date().toLocaleString('zh-CN');
+      document.getElementById('print-timestamp').textContent = '生成时间：' + nowStr;
+
+      openModal(
+        '结构化病史摘要（供复诊医生查阅）',
+        `
+          <div class="space-y-4 text-xs sm:text-sm">
+            <div class="p-3.5 rounded-xl bg-med-50 border border-med-200/70">
+              <div class="font-bold text-med-900">${escapeHtml(b.name)}（${escapeHtml(b.gender)} / ${escapeHtml(String(b.age))}岁 / ${escapeHtml(b.bloodType)}）</div>
+              <div class="text-med-800 mt-1">过敏史：${escapeHtml(b.allergy || '无')} ｜ 特殊情况：<strong>${escapeHtml(b.special || '无')}</strong></div>
+              <div class="text-med-800 mt-1">慢病标签：${b.chronicTags.map(t => escapeHtml(t)).join('・') || '无'}</div>
+            </div>
+            <div>
+              <h4 class="font-bold text-slate-800 mb-1.5">当前在服 / 已调整药物 (${activeMeds.length}种)</h4>
+              <ul class="list-disc pl-5 space-y-1 text-slate-600">
+                ${activeMeds.map(m => `<li><strong>${escapeHtml(m.name)}</strong>（${escapeHtml(m.disease)}）— ${escapeHtml(m.dose)}</li>`).join('')}
+              </ul>
+            </div>
+            <div>
+              <h4 class="font-bold text-slate-800 mb-1.5">近期核心指标与不适事件</h4>
+              <p class="text-slate-600">最新测量（${latestMetric ? latestMetric.date : '--'}）：血压 ${latestMetric ? latestMetric.sbp + '/' + latestMetric.dbp : '--'} mmHg，空腹血糖 ${latestMetric ? latestMetric.fbg : '--'} mmol/L。</p>
+              <ul class="list-disc pl-5 space-y-1 text-slate-600 mt-1">
+                ${recentEvents.map(e => `<li>${escapeHtml(e.time)}：${e.symptoms.join('、')}（${escapeHtml(e.severity)}度）— ${escapeHtml(e.vitals)}</li>`).join('')}
+              </ul>
+            </div>
+            <p class="text-xs text-slate-400">提示：点击下方“打印 / 另存为 PDF”可直接调用浏览器打印功能导出完整档案。</p>
+          </div>
+        `,
+        `
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">关闭</button>
+          <button onclick="closeModal(); setTimeout(() => window.print(), 150);" class="px-4 py-2 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800">立即打印 / 另存为 PDF</button>
+        `
+      );
+    }
+
+    // -------------------- 4. 渲染：顶部摘要 & 基本信息 --------------------
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    function renderHeaderAndStats() {
+      const b = phrData.basicInfo;
+      document.getElementById('header-patient-name').textContent = b.name;
+      document.getElementById('header-patient-summary').textContent =
+        `${b.gender} / ${b.age}岁 / ${b.bloodType} / ${b.allergy || '无过敏史'} / ${b.chronicTags.join('・')}`;
+      document.getElementById('header-special-badge').innerHTML =
+        `<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg> 特殊情况：${escapeHtml(b.special || '无')}`;
+      document.getElementById('header-next-visit').textContent = `下次复诊：${b.nextVisit || '暂未安排'}`;
+
+      // 侧边栏数字角标
+      document.getElementById('badge-outpatient').textContent = phrData.outpatient.length;
+      document.getElementById('badge-inpatient').textContent = phrData.inpatient.length;
+      document.getElementById('badge-medication').textContent = phrData.medication.filter(m => m.status === '在服' || m.status === '已调整').length;
+      document.getElementById('badge-event-log').textContent = phrData.events.length;
+
+      // 统计卡片
+      const sortedMetrics = [...phrData.metrics].sort((a, z) => z.date.localeCompare(a.date));
+      const latest = sortedMetrics[0];
+      if (latest) {
+        document.getElementById('stat-bp').textContent = `${latest.sbp}/${latest.dbp}`;
+        document.getElementById('stat-bp-date').textContent = `最近记录：${latest.date}`;
+        const bpHigh = latest.sbp >= 140 || latest.dbp >= 90;
+        const bpTag = document.getElementById('stat-bp-tag');
+        bpTag.textContent = bpHigh ? '偏高' : '达标';
+        bpTag.className = bpHigh
+          ? 'text-[11px] px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 font-medium'
+          : 'text-[11px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium';
+
+        document.getElementById('stat-bg').textContent = latest.fbg ?? '--';
+        const bgHigh = Number(latest.fbg) > 7.0;
+        const bgTag = document.getElementById('stat-bg-tag');
+        bgTag.textContent = bgHigh ? '略高' : '正常';
+        bgTag.className = bgHigh
+          ? 'text-[11px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium'
+          : 'text-[11px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium';
+      }
+      document.getElementById('stat-med-count').textContent = phrData.medication.filter(m => m.status === '在服' || m.status === '已调整').length;
+      document.getElementById('stat-checkin').textContent = b.checkinText || '6/7';
+    }
+
+    function renderBasicInfo() {
+      const b = phrData.basicInfo;
+      document.getElementById('info-name').value = b.name;
+      document.getElementById('info-gender').value = b.gender;
+      document.getElementById('info-age').value = b.age;
+      document.getElementById('info-blood').value = b.bloodType;
+      document.getElementById('info-allergy').value = b.allergy;
+      document.getElementById('info-special').value = b.special;
+      document.getElementById('info-next-visit').value = b.nextVisit;
+
+      const tagContainer = document.getElementById('chronic-tags-container');
+      tagContainer.innerHTML = b.chronicTags.map((tag, idx) => `
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-skyMed-50 text-skyMed-700 border border-skyMed-100">
+          ${escapeHtml(tag)}
+          <button type="button" onclick="removeChronicTag(${idx})" class="no-print text-skyMed-500 hover:text-rose-600 font-bold leading-none">×</button>
+        </span>
+      `).join('');
+
+      // 汇总时间轴
+      const timelineItems = [];
+      phrData.outpatient.slice(0, 2).forEach(op => {
+        timelineItems.push({ date: op.date, title: `门诊就诊 · ${op.hospital.split('·')[1] || '门诊'}`, desc: `${op.items.map(i => i.name).join('、')}`, color: 'bg-med-600' });
+      });
+      phrData.events.slice(0, 2).forEach(ev => {
+        timelineItems.push({ date: ev.time.slice(0, 10), title: `不适事件：${ev.symptoms.join('、')}`, desc: `${ev.severity}度 · ${ev.vitals}`, color: 'bg-rose-500' });
+      });
+      phrData.inpatient.slice(0, 1).forEach(ip => {
+        timelineItems.push({ date: ip.dateRange.slice(0, 10), title: `住院：${ip.diagnosis.split('\n')[0]}`, desc: ip.hospitalDept, color: 'bg-amber-500' });
+      });
+      timelineItems.sort((a, z) => z.date.localeCompare(a.date));
+
+      document.getElementById('overview-timeline').innerHTML = timelineItems.map(item => `
+        <li class="ml-4">
+          <span class="absolute -left-[7px] w-3 h-3 rounded-full ${item.color} ring-4 ring-white"></span>
+          <time class="text-[11px] font-semibold text-slate-400">${escapeHtml(item.date)}</time>
+          <h4 class="text-sm font-semibold text-slate-800 mt-0.5">${escapeHtml(item.title)}</h4>
+          <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">${escapeHtml(item.desc)}</p>
+        </li>
+      `).join('');
+    }
+
+    function saveBasicInfo() {
+      phrData.basicInfo.name = document.getElementById('info-name').value.trim() || '张某某';
+      phrData.basicInfo.gender = document.getElementById('info-gender').value;
+      phrData.basicInfo.age = Number(document.getElementById('info-age').value) || 0;
+      phrData.basicInfo.bloodType = document.getElementById('info-blood').value;
+      phrData.basicInfo.allergy = document.getElementById('info-allergy').value.trim();
+      phrData.basicInfo.special = document.getElementById('info-special').value.trim();
+      phrData.basicInfo.nextVisit = document.getElementById('info-next-visit').value.trim();
+      saveData();
+      renderHeaderAndStats();
+      showToast('基本信息已保存并同步至顶部摘要');
+    }
+
+    function addChronicTag() {
+      const input = document.getElementById('new-tag-input');
+      const val = input.value.trim();
+      if (!val) return;
+      if (!phrData.basicInfo.chronicTags.includes(val)) {
+        phrData.basicInfo.chronicTags.push(val);
+        saveData();
+        renderBasicInfo();
+        renderHeaderAndStats();
+        showToast(`已添加慢病标签：${val}`);
+      }
+      input.value = '';
+    }
+
+    function removeChronicTag(idx) {
+      phrData.basicInfo.chronicTags.splice(idx, 1);
+      saveData();
+      renderBasicInfo();
+      renderHeaderAndStats();
+    }
+
+    // -------------------- 5. 渲染：就诊记录（含医嘱 rowspan 合并 & Filter） --------------------
+    function populateOutpatientYears() {
+      const years = [...new Set(phrData.outpatient.map(o => o.date.slice(0, 4)))].sort((a, b) => b.localeCompare(a));
+      const sel = document.getElementById('op-filter-year');
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">全部年份</option>` + years.map(y => `<option value="${y}">${y}年</option>`).join('');
+      sel.value = cur;
+    }
+
+    function resetOutpatientFilter() {
+      document.getElementById('op-filter-year').value = '';
+      document.getElementById('op-filter-month').value = '';
+      document.getElementById('op-filter-item').value = '';
+      renderOutpatientTable();
+    }
+
+    function renderOutpatientTable() {
+      const y = document.getElementById('op-filter-year').value;
+      const m = document.getElementById('op-filter-month').value;
+      const kw = document.getElementById('op-filter-item').value.trim().toLowerCase();
+
+      const filteredGroups = [];
+      phrData.outpatient
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .forEach(group => {
+          const [gy, gm] = group.date.split('-');
+          if (y && gy !== y) return;
+          if (m && gm !== m) return;
+          const matchedItems = group.items.filter(it => !kw || it.name.toLowerCase().includes(kw) || it.result.toLowerCase().includes(kw));
+          if (matchedItems.length > 0) {
+            filteredGroups.push({ ...group, items: matchedItems });
+          }
+        });
+
+      const tbody = document.getElementById('outpatient-tbody');
+      const empty = document.getElementById('outpatient-empty');
+      if (filteredGroups.length === 0) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+
+      let html = '';
+      filteredGroups.forEach(group => {
+        const span = group.items.length;
+        group.items.forEach((item, idx) => {
+          html += `<tr class="hover:bg-slate-50/70 transition-colors">`;
+          if (idx === 0) {
+            html += `
+              <td rowspan="${span}" class="px-4 py-3 align-top bg-white">
+                <div class="font-semibold text-slate-900">${escapeHtml(group.date)}</div>
+                <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(group.hospital)}</div>
+              </td>
+            `;
+          }
+          html += `
+            <td class="px-4 py-3 font-medium text-slate-800">${escapeHtml(item.name)}</td>
+            <td class="px-4 py-3">
+              <div>${escapeHtml(item.result)}</div>
+              ${item.hasReport ? `
+                <button onclick="openReportModal('${escapeHtml(group.groupId)}', '${escapeHtml(item.name)}')" class="no-print mt-1 inline-flex items-center gap-1 text-xs font-medium text-skyMed-600 hover:text-skyMed-700 hover:underline">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                  点击显示${escapeHtml(item.reportType || '报告详情')}
+                </button>
+              ` : ''}
+            </td>
+          `;
+          if (idx === 0) {
+            html += `
+              <td rowspan="${span}" class="px-4 py-3 align-top bg-med-50/30 text-xs leading-relaxed text-slate-700">
+                <div class="font-semibold text-med-800 mb-1">本次医嘱（已合并）：</div>
+                ${escapeHtml(group.advice)}
+              </td>
+            `;
+          }
+          html += `</tr>`;
+        });
+      });
+      tbody.innerHTML = html;
+    }
+
+    function openReportModal(groupId, itemName) {
+      const group = phrData.outpatient.find(g => g.groupId === groupId);
+      const item = group ? group.items.find(i => i.name === itemName) : null;
+      if (!item) return;
+
+      openModal(
+        `${item.reportType || '检查报告'} — ${item.name}`,
+        `
+          <div class="space-y-3">
+            <div class="flex flex-wrap justify-between gap-2 text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-100">
+              <span>就诊日期：<strong class="text-slate-800">${escapeHtml(group.date)}</strong></span>
+              <span>医院科室：<strong class="text-slate-800">${escapeHtml(group.hospital)}</strong></span>
+            </div>
+            <div class="p-4 rounded-xl border border-slate-200 bg-white space-y-2">
+              <div class="text-xs font-bold text-med-700">报告结论摘要</div>
+              <div class="text-sm font-semibold text-slate-900">${escapeHtml(item.result)}</div>
+              <div class="text-xs font-bold text-slate-600 pt-2 border-t border-slate-100">详细数值 / 影像描述</div>
+              <pre class="text-xs text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">${escapeHtml(item.reportDetail || '暂无详细文本描述')}</pre>
+            </div>
+            <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-400">
+              [ 模拟报告单 / 影像缩略图占位区 ]<br/>后续版本可接入 OCR 自动识别与原图预览
+            </div>
+          </div>
+        `
+      );
+    }
+
+    function openOutpatientModal() {
+      openModal(
+        '新增就诊记录',
+        `
+          <form id="op-add-form" class="space-y-3 text-xs sm:text-sm">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">就诊日期</label>
+                <input id="new-op-date" type="date" value="${new Date().toISOString().slice(0,10)}" required class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">医院与科室</label>
+                <input id="new-op-hospital" type="text" placeholder="如：市第一人民医院 · 心内科" required class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">检查项目名称</label>
+              <input id="new-op-item" type="text" placeholder="如：动态心电图 / 血常规" required class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">检查结果摘要</label>
+              <input id="new-op-result" type="text" placeholder="如：各项指标基本正常" required class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">医嘱</label>
+              <textarea id="new-op-advice" rows="3" placeholder="输入医生嘱托..." required class="w-full px-3 py-2 rounded-xl border border-slate-200"></textarea>
+            </div>
+          </form>
+        `,
+        `
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">取消</button>
+          <button onclick="submitNewOutpatient()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800">保存记录</button>
+        `
+      );
+    }
+
+    function submitNewOutpatient() {
+      const date = document.getElementById('new-op-date').value;
+      const hospital = document.getElementById('new-op-hospital').value.trim();
+      const itemName = document.getElementById('new-op-item').value.trim();
+      const result = document.getElementById('new-op-result').value.trim();
+      const advice = document.getElementById('new-op-advice').value.trim();
+      if (!date || !hospital || !itemName || !result || !advice) {
+        showToast('请填写完整就诊信息', 'warning');
+        return;
+      }
+      phrData.outpatient.unshift({
+        groupId: 'op-' + Date.now(),
+        date,
+        hospital,
+        advice,
+        items: [{ name: itemName, result, hasReport: true, reportType: '检查报告', reportDetail: result }]
+      });
+      saveData();
+      populateOutpatientYears();
+      renderOutpatientTable();
+      renderHeaderAndStats();
+      renderBasicInfo();
+      closeModal();
+      showToast('已新增就诊记录');
+    }
+
+    // -------------------- 6. 渲染：住院记录 --------------------
+    function populateInpatientYears() {
+      const years = [...new Set(phrData.inpatient.map(i => i.year || i.dateRange.slice(0, 4)))].sort((a, b) => b.localeCompare(a));
+      const sel = document.getElementById('ip-filter-year');
+      sel.innerHTML = `<option value="">全部年份</option>` + years.map(y => `<option value="${y}">${y}年</option>`).join('');
+    }
+
+    function resetInpatientFilter() {
+      document.getElementById('ip-filter-year').value = '';
+      document.getElementById('ip-filter-dept').value = '';
+      renderInpatientTable();
+    }
+
+    function renderInpatientTable() {
+      const y = document.getElementById('ip-filter-year').value;
+      const kw = document.getElementById('ip-filter-dept').value.trim().toLowerCase();
+      const list = phrData.inpatient.filter(ip => {
+        if (y && !(ip.dateRange || '').startsWith(y)) return false;
+        if (kw && !(ip.hospitalDept + ip.diagnosis).toLowerCase().includes(kw)) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById('inpatient-tbody');
+      const empty = document.getElementById('inpatient-empty');
+      if (list.length === 0) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      tbody.innerHTML = list.map(ip => `
+        <tr class="hover:bg-slate-50/70 transition-colors">
+          <td class="px-4 py-3 font-semibold text-slate-900 align-top">${escapeHtml(ip.dateRange)}</td>
+          <td class="px-4 py-3 align-top">${escapeHtml(ip.hospitalDept)}</td>
+          <td class="px-4 py-3 align-top whitespace-pre-line font-medium text-slate-800">${escapeHtml(ip.diagnosis)}</td>
+          <td class="px-4 py-3 align-top">
+            <div>${escapeHtml(ip.keyResult)}</div>
+            <button onclick="openDischargeModal('${escapeHtml(ip.id)}')" class="no-print mt-1 inline-flex items-center gap-1 text-xs font-medium text-skyMed-600 hover:underline">
+              点击查看出院小结
+            </button>
+          </td>
+          <td class="px-4 py-3 align-top text-xs leading-relaxed text-slate-600 bg-slate-50/40">${escapeHtml(ip.advice)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function openDischargeModal(id) {
+      const ip = phrData.inpatient.find(x => x.id === id);
+      if (!ip) return;
+      openModal(
+        '出院小结详情',
+        `
+          <div class="space-y-3 text-sm">
+            <div class="p-3 bg-slate-50 rounded-xl text-xs text-slate-600">
+              <div><strong>住院时间：</strong>${escapeHtml(ip.dateRange)}</div>
+              <div class="mt-1"><strong>医院科室：</strong>${escapeHtml(ip.hospitalDept)}</div>
+              <div class="mt-1"><strong>主要诊断/手术：</strong>${escapeHtml(ip.diagnosis).replace(/\n/g, ' / ')}</div>
+            </div>
+            <div class="p-4 border border-slate-200 rounded-xl leading-relaxed text-slate-700">
+              ${escapeHtml(ip.dischargeSummary)}
+            </div>
+            <div class="p-3 bg-med-50 border border-med-200/70 rounded-xl text-xs text-med-900">
+              <strong>出院医嘱：</strong>${escapeHtml(ip.advice)}
+            </div>
+          </div>
+        `
+      );
+    }
+
+    function openInpatientModal() {
+      openModal(
+        '新增住院记录',
+        `
+          <div class="space-y-3 text-xs sm:text-sm">
+            <input id="new-ip-range" type="text" placeholder="入院/出院时间，如：2026-01-10 ~ 2026-01-15" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            <input id="new-ip-dept" type="text" placeholder="医院与科室" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            <input id="new-ip-diag" type="text" placeholder="主要诊断 / 手术" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            <textarea id="new-ip-res" rows="2" placeholder="关键检查与结果" class="w-full px-3 py-2 rounded-xl border border-slate-200"></textarea>
+            <textarea id="new-ip-adv" rows="2" placeholder="出院医嘱与随访节点" class="w-full px-3 py-2 rounded-xl border border-slate-200"></textarea>
+          </div>
+        `,
+        `
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">取消</button>
+          <button onclick="submitNewInpatient()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800">保存记录</button>
+        `
+      );
+    }
+
+    function submitNewInpatient() {
+      const dateRange = document.getElementById('new-ip-range').value.trim();
+      const hospitalDept = document.getElementById('new-ip-dept').value.trim();
+      const diagnosis = document.getElementById('new-ip-diag').value.trim();
+      const keyResult = document.getElementById('new-ip-res').value.trim();
+      const advice = document.getElementById('new-ip-adv').value.trim();
+      if (!dateRange || !hospitalDept || !diagnosis) {
+        showToast('请至少填写时间、科室和诊断', 'warning');
+        return;
+      }
+      phrData.inpatient.unshift({
+        id: 'ip-' + Date.now(),
+        dateRange,
+        year: dateRange.slice(0, 4),
+        hospitalDept,
+        diagnosis,
+        keyResult: keyResult || '详见出院小结',
+        dischargeSummary: keyResult || '患者病情平稳，准予出院。',
+        advice: advice || '遵医嘱定期复诊。'
+      });
+      saveData();
+      populateInpatientYears();
+      renderInpatientTable();
+      renderHeaderAndStats();
+      closeModal();
+      showToast('已新增住院记录');
+    }
+
+    // -------------------- 7. 渲染：用药记录 --------------------
+    function resetMedicationFilter() {
+      document.getElementById('med-filter-disease').value = '';
+      document.getElementById('med-filter-status').value = '';
+      renderMedicationTable();
+    }
+
+    function renderMedicationTable() {
+      const disease = document.getElementById('med-filter-disease').value;
+      const status = document.getElementById('med-filter-status').value;
+      const list = phrData.medication.filter(m => {
+        if (disease && m.disease !== disease) return false;
+        if (status && m.status !== status) return false;
+        return true;
+      });
+      const tbody = document.getElementById('medication-tbody');
+      const empty = document.getElementById('medication-empty');
+      if (list.length === 0) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      const statusBadge = st => {
+        if (st === '在服') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        if (st === '已调整') return 'bg-amber-50 text-amber-700 border-amber-200';
+        return 'bg-slate-100 text-slate-500 border-slate-200';
+      };
+      tbody.innerHTML = list.map(m => `
+        <tr class="hover:bg-slate-50/70 transition-colors">
+          <td class="px-4 py-3 font-medium text-skyMed-700">${escapeHtml(m.disease)}</td>
+          <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(m.name)}</td>
+          <td class="px-4 py-3 text-slate-700">${escapeHtml(m.dose)}</td>
+          <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(m.hospital)}</td>
+          <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(m.doctor)}</td>
+          <td class="px-4 py-3">
+            <button onclick="cycleMedicationStatus('${escapeHtml(m.id)}')" title="点击切换状态" class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusBadge(m.status)} hover:opacity-80 transition-opacity">
+              ${escapeHtml(m.status)}
+            </button>
+          </td>
+          <td class="px-4 py-3 text-xs text-slate-600 leading-relaxed">${escapeHtml(m.note)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function cycleMedicationStatus(id) {
+      const m = phrData.medication.find(x => x.id === id);
+      if (!m) return;
+      const order = ['在服', '已调整', '已停用'];
+      m.status = order[(order.indexOf(m.status) + 1) % order.length];
+      saveData();
+      renderMedicationTable();
+      renderHeaderAndStats();
+      showToast(`${m.name} 状态已切换为：${m.status}`);
+    }
+
+    function openMedicationModal() {
+      openModal(
+        '新增用药记录',
+        `
+          <div class="space-y-3 text-xs sm:text-sm">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">疾病</label>
+                <select id="new-med-disease" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                  <option value="高血压">高血压</option>
+                  <option value="2型糖尿病">2型糖尿病</option>
+                  <option value="冠心病">冠心病</option>
+                  <option value="高脂血症">高脂血症</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">当前状态</label>
+                <select id="new-med-status" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                  <option value="在服">在服</option>
+                  <option value="已调整">已调整</option>
+                  <option value="已停用">已停用</option>
+                </select>
+              </div>
+            </div>
+            <input id="new-med-name" type="text" placeholder="药物名称" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            <input id="new-med-dose" type="text" placeholder="剂量（如：5mg 每日1次）" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            <div class="grid grid-cols-2 gap-3">
+              <input id="new-med-hospital" type="text" placeholder="开具医院" value="市第一人民医院" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              <input id="new-med-doctor" type="text" placeholder="主治医生" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <textarea id="new-med-note" rows="2" placeholder="注意事项" class="w-full px-3 py-2 rounded-xl border border-slate-200"></textarea>
+          </div>
+        `,
+        `
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">取消</button>
+          <button onclick="submitNewMedication()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-med-700 text-white hover:bg-med-800">保存用药</button>
+        `
+      );
+    }
+
+    function submitNewMedication() {
+      const disease = document.getElementById('new-med-disease').value;
+      const status = document.getElementById('new-med-status').value;
+      const name = document.getElementById('new-med-name').value.trim();
+      const dose = document.getElementById('new-med-dose').value.trim();
+      const hospital = document.getElementById('new-med-hospital').value.trim();
+      const doctor = document.getElementById('new-med-doctor').value.trim() || '主治医生';
+      const note = document.getElementById('new-med-note').value.trim();
+      if (!name || !dose) {
+        showToast('请填写药物名称和剂量', 'warning');
+        return;
+      }
+      phrData.medication.unshift({ id: 'med-' + Date.now(), disease, name, dose, hospital, doctor, status, note });
+      saveData();
+      renderMedicationTable();
+      renderHeaderAndStats();
+      closeModal();
+      showToast('已新增用药记录');
+    }
+
+    // -------------------- 8. 渲染：事件日志（日常不适） --------------------
+    function renderEventLogs() {
+      const list = [...phrData.events].sort((a, b) => b.time.localeCompare(a.time));
+      const container = document.getElementById('event-timeline-list');
+      const empty = document.getElementById('event-empty');
+      if (list.length === 0) {
+        container.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      const sevStyle = s => s === '重' ? 'bg-rose-100 text-rose-800 border-rose-200' : s === '中' ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      const dotColor = s => s === '重' ? 'bg-rose-600' : s === '中' ? 'bg-amber-500' : 'bg-emerald-500';
+      container.innerHTML = list.map(ev => `
+        <div class="relative pl-6">
+          <span class="absolute -left-[9px] top-1.5 w-4 h-4 rounded-full ${dotColor(ev.severity)} ring-4 ring-white"></span>
+          <div class="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:shadow-sm transition-all">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-bold text-slate-800">${escapeHtml(ev.time)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${sevStyle(ev.severity)}">${escapeHtml(ev.severity)}度不适</span>
+                <span class="text-xs text-slate-500">持续：${escapeHtml(ev.duration)}</span>
+              </div>
+              <span class="text-xs font-semibold text-skyMed-700 bg-skyMed-50 px-2.5 py-0.5 rounded-full">${escapeHtml(ev.vitals)}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 mb-2">
+              ${ev.symptoms.map(sym => `<span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700">${escapeHtml(sym)}</span>`).join('')}
+            </div>
+            <p class="text-xs text-slate-700 leading-relaxed"><strong>处理方式：</strong>${escapeHtml(ev.action)}</p>
+            ${ev.note ? `<p class="text-xs text-slate-500 mt-1">备注：${escapeHtml(ev.note)}</p>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function openEventModal() {
+      const now = new Date();
+      const defaultTime = `${now.toISOString().slice(0,10)} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+      openModal(
+        '记录日常不适事件',
+        `
+          <div class="space-y-3 text-xs sm:text-sm">
+            <div class="grid grid-cols-2 gap-3">
+              <input id="new-ev-time" type="text" value="${defaultTime}" placeholder="时间" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              <select id="new-ev-sev" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                <option value="轻">轻度</option>
+                <option value="中">中度</option>
+                <option value="重">重度</option>
+              </select>
+            </div>
+            <input id="new-ev-sym" type="text" placeholder="症状标签（用空格或逗号分隔，如：头晕 心悸）" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            <div class="grid grid-cols-2 gap-3">
+              <input id="new-ev-dur" type="text" placeholder="持续时间（如：约10分钟）" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+              <input id="new-ev-vitals" type="text" placeholder="当时血压/血糖（如：血压 140/88）" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            </div>
+            <textarea id="new-ev-action" rows="2" placeholder="处理方式（如：休息后缓解 / 服用药物）" class="w-full px-3 py-2 rounded-xl border border-slate-200"></textarea>
+            <input id="new-ev-note" type="text" placeholder="备注（可选）" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          </div>
+        `,
+        `
+          <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">取消</button>
+          <button onclick="submitNewEvent()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">记录事件</button>
+        `
+      );
+    }
+
+    function submitNewEvent() {
+      const time = document.getElementById('new-ev-time').value.trim();
+      const severity = document.getElementById('new-ev-sev').value;
+      const symptoms = document.getElementById('new-ev-sym').value.split(/[,，\s]+/).filter(Boolean);
+      const duration = document.getElementById('new-ev-dur').value.trim() || '未记录';
+      const vitals = document.getElementById('new-ev-vitals').value.trim() || '未测量';
+      const action = document.getElementById('new-ev-action').value.trim() || '静坐观察';
+      const note = document.getElementById('new-ev-note').value.trim();
+      if (symptoms.length === 0) {
+        showToast('请填写至少一个症状标签', 'warning');
+        return;
+      }
+      phrData.events.unshift({ id: 'ev-' + Date.now(), time, symptoms, severity, duration, vitals, action, note });
+      saveData();
+      renderEventLogs();
+      renderBasicInfo();
+      renderHeaderAndStats();
+      closeModal();
+      showToast('已记录日常不适事件');
+    }
+
+    // -------------------- 9. 渲染：指标变化曲线 (Chart.js) --------------------
+    function setChartRange(days) {
+      chartRange = days;
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        const active = Number(btn.dataset.range) === days;
+        btn.className = active
+          ? 'range-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-med-700 shadow-sm transition-all'
+          : 'range-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+      });
+      renderCharts();
+    }
+
+    function renderMetricsTable() {
+      const sorted = [...phrData.metrics].sort((a, b) => b.date.localeCompare(a.date));
+      document.getElementById('metrics-tbody').innerHTML = sorted.map(m => `
+        <tr class="hover:bg-slate-50/70">
+          <td class="px-4 py-2.5 font-medium text-slate-900">${escapeHtml(m.date)}</td>
+          <td class="px-4 py-2.5 ${m.sbp >= 140 || m.dbp >= 90 ? 'text-rose-600 font-semibold' : ''}">${m.sbp} / ${m.dbp}</td>
+          <td class="px-4 py-2.5 ${Number(m.fbg) > 7.0 ? 'text-amber-700 font-semibold' : ''}">${m.fbg ?? '--'}</td>
+          <td class="px-4 py-2.5">${m.pbg ?? '--'}</td>
+          <td class="px-4 py-2.5 text-xs text-slate-500">${escapeHtml(m.note || '')}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderCharts() {
+      const sorted = [...phrData.metrics].sort((a, b) => a.date.localeCompare(b.date));
+      const sliceData = chartRange >= 999 ? sorted : sorted.slice(-chartRange);
+      const labels = sliceData.map(d => d.date.slice(5)); // MM-DD
+
+      const bpCtx = document.getElementById('bpChart').getContext('2d');
+      if (bpChartInstance) bpChartInstance.destroy();
+      bpChartInstance = new Chart(bpCtx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: '收缩压 (高压)',
+              data: sliceData.map(d => d.sbp),
+              borderColor: '#0f766e',
+              backgroundColor: 'rgba(15, 118, 110, 0.1)',
+              tension: 0.35,
+              pointRadius: 4,
+              borderWidth: 2.5
+            },
+            {
+              label: '舒张压 (低压)',
+              data: sliceData.map(d => d.dbp),
+              borderColor: '#0284c7',
+              backgroundColor: 'rgba(2, 132, 199, 0.08)',
+              tension: 0.35,
+              pointRadius: 4,
+              borderWidth: 2.5
+            },
+            {
+              label: '收缩压警戒线 (140)',
+              data: sliceData.map(() => 140),
+              borderColor: '#e11d48',
+              borderDash: [6, 4],
+              borderWidth: 1.2,
+              pointRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: { y: { min: 60, max: 170 } }
+        }
+      });
+
+      const bgCtx = document.getElementById('bgChart').getContext('2d');
+      if (bgChartInstance) bgChartInstance.destroy();
+      bgChartInstance = new Chart(bgCtx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: '空腹血糖',
+              data: sliceData.map(d => d.fbg),
+              borderColor: '#d97706',
+              backgroundColor: 'rgba(217, 119, 6, 0.1)',
+              tension: 0.35,
+              pointRadius: 4,
+              borderWidth: 2.5
+            },
+            {
+              label: '餐后2h血糖',
+              data: sliceData.map(d => d.pbg),
+              borderColor: '#7c3aed',
+              backgroundColor: 'rgba(124, 58, 237, 0.08)',
+              tension: 0.35,
+              pointRadius: 4,
+              borderWidth: 2.5
+            },
+            {
+              label: '空腹参考上限 (7.0)',
+              data: sliceData.map(() => 7.0),
+              borderColor: '#f59e0b',
+              borderDash: [6, 4],
+              borderWidth: 1.2,
+              pointRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: { y: { min: 3, max: 12 } }
+        }
+      });
+    }
+
+    function addMetricEntry(e) {
+      e.preventDefault();
+      const date = document.getElementById('m-date').value;
+      const sbp = Number(document.getElementById('m-sbp').value);
+      const dbp = Number(document.getElementById('m-dbp').value);
+      const fbgVal = document.getElementById('m-fbg').value;
+      const pbgVal = document.getElementById('m-pbg').value;
+      const note = document.getElementById('m-note').value.trim();
+
+      const existingIdx = phrData.metrics.findIndex(m => m.date === date);
+      const entry = {
+        date,
+        sbp,
+        dbp,
+        fbg: fbgVal ? Number(fbgVal) : null,
+        pbg: pbgVal ? Number(pbgVal) : null,
+        note
+      };
+      if (existingIdx >= 0) {
+        phrData.metrics[existingIdx] = entry;
+      } else {
+        phrData.metrics.push(entry);
+      }
+      saveData();
+      renderMetricsTable();
+      renderCharts();
+      renderHeaderAndStats();
+      e.target.reset();
+      document.getElementById('m-date').value = new Date().toISOString().slice(0, 10);
+      showToast('指标已录入并实时更新曲线');
+    }
+
+    // -------------------- 10. 启动渲染 --------------------
+    function renderAll() {
+      renderHeaderAndStats();
+      renderBasicInfo();
+      populateOutpatientYears();
+      renderOutpatientTable();
+      populateInpatientYears();
+      renderInpatientTable();
+      renderMedicationTable();
+      renderEventLogs();
+      renderMetricsTable();
+      if (currentTab === 'metrics') renderCharts();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('m-date').value = new Date().toISOString().slice(0, 10);
+      loadData();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
